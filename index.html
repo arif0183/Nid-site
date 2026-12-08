@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>স্মার্ট স্ক্যানার</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: sans-serif; color: #1e293b; min-height: 100vh; background: linear-gradient(160deg,#fce7f3,#e0e7ff,#d1fae5); background-attachment: fixed; }
+  main { max-width: 480px; margin: auto; padding: 16px; }
+  header { text-align: center; color: #fff; padding: 28px 12px; border-radius: 26px; background: linear-gradient(120deg,#ec4899,#8b5cf6,#3b82f6); box-shadow: 0 10px 22px #8b5cf655; }
+  header h1 { margin: 0 0 6px; font-size: 25px; }
+  header p { margin: 0; font-size: 14px; }
+  .actions { display: flex; gap: 12px; margin-top: 16px; }
+  .btn { flex: 1; text-align: center; padding: 20px 8px; border-radius: 20px; color: #fff; font-weight: bold; box-shadow: 0 6px 14px #0002; }
+  .btn span { display: block; font-size: 34px; margin-bottom: 6px; }
+  .btn:active { transform: scale(.96); }
+  .orange { background: linear-gradient(135deg,#f97316,#e11d48); }
+  .green { background: linear-gradient(135deg,#0891b2,#059669); }
+  #msg { text-align: center; margin: 14px 0; padding: 11px; border-radius: 30px; background: #fff; color: #6d28d9; font-weight: bold; }
+  #preview { width: 100%; max-height: 200px; object-fit: contain; background: #fff; padding: 6px; border: 3px dashed #8b5cf6; border-radius: 16px; margin-bottom: 12px; }
+  .card { border-radius: 16px; padding: 12px 14px; margin-bottom: 11px; border-left: 8px solid var(--c); background: #fff; box-shadow: 0 4px 12px #0001; }
+  .card small { color: var(--c); font-weight: bold; }
+  .row { display: flex; gap: 8px; margin-top: 6px; }
+  .row input { flex: 1; min-width: 0; border: 0; background: transparent; font-size: 17px; font-weight: bold; color: #0f172a; }
+  button { border: 0; border-radius: 20px; padding: 9px 18px; color: #fff; font-weight: bold; background: var(--c, #8b5cf6); }
+  .link { display: block; margin: 18px auto; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>✨ স্মার্ট স্ক্যানার</h1>
+    <p>NID ও জন্ম নিবন্ধন থেকে দ্রুত তথ্য নিন</p>
+  </header>
+  <div class="actions">
+    <label class="btn orange"><span>📷</span>ছবি তুলুন<input type="file" accept="image/*" capture="environment" hidden></label>
+    <label class="btn green"><span>🖼️</span>আপলোড<input type="file" accept="image/*" hidden></label>
+  </div>
+  <div id="msg">পরিষ্কার ও সোজা ছবি দিন</div>
+  <img id="preview" alt="" hidden>
+  <div id="result"></div>
+  <button class="link" id="reset">🔑 API key বদলান</button>
+</main>
+
+<script>
+const msg = document.getElementById('msg');
+const result = document.getElementById('result');
+const preview = document.getElementById('preview');
+const fields = [
+  ['name_bn', '👤 নাম (বাংলা)', '#dc2626'],
+  ['name_en', '🔤 নাম (ইংরেজি)', '#ea580c'],
+  ['father', '👨 পিতার নাম', '#a16207'],
+  ['mother', '👩 মাতার নাম', '#15803d'],
+  ['dob', '🎂 জন্ম তারিখ', '#0e7490'],
+  ['nid', '🪪 এনআইডি নম্বর', '#1d4ed8'],
+  ['birth_no', '📄 জন্ম নিবন্ধন নম্বর', '#7e22ce']
+];
+
+document.getElementById('reset').onclick = () => {
+  localStorage.removeItem('key');
+  msg.textContent = 'পরের ছবির সময় নতুন key চাইবে';
+};
+
+document.querySelectorAll('input[type=file]').forEach(input => input.onchange = () => {
+  const file = input.files[0];
+  if (!file) return;
+  const img = new Image();
+  img.onload = () => {
+    const scale = Math.min(1, 1600 / Math.max(img.width, img.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = img.width * scale;
+    canvas.height = img.height * scale;
+    canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+    const small = canvas.toDataURL('image/jpeg', 0.85);
+    preview.src = small;
+    preview.hidden = false;
+    scan(small.split(',')[1]);
+  };
+  img.onerror = () => msg.textContent = 'ছবিটি খোলা যায়নি';
+  img.src = URL.createObjectURL(file);
+  input.value = '';
+});
+
+function askKey(image) {
+  msg.textContent = 'একবার API key দিন';
+  result.innerHTML = '<div class="card" style="--c:#8b5cf6"><div class="row"><input type="password" placeholder="API key"><button>সেভ</button></div></div>';
+  result.querySelector('button').onclick = () => {
+    localStorage.setItem('key', result.querySelector('input').value.trim());
+    scan(image);
+  };
+}
+
+async function scan(image) {
+  const key = localStorage.getItem('key');
+  if (!key) return askKey(image);
+  result.textContent = '';
+  msg.textContent = '⏳ পড়া হচ্ছে...';
+  const prompt = 'Read this Bangladeshi NID card or birth certificate. Return one JSON object with keys: '
+    + fields.map(f => f[0]).join(', ')
+    + '. name_bn is the Bangla name, name_en the English name. father and mother must be in Bangla script: '
+    + 'use the printed Bangla, and only if none is printed, write the English name in Bangla letters. '
+    + 'dob must be DD/MM/YYYY in English digits. Do not guess. Use an empty string if missing.';
+  try {
+    let data;
+    for (const model of ['gemini-3.5-flash-lite', 'gemini-3.8-flash']) {
+      const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: 'image/jpeg', data: image } }] }],
+          generationConfig: { responseMimeType: 'application/json' }
+        })
+      });
+      data = await res.json();
+      if (!data.error) break;
+    }
+    if (data.error) { msg.textContent = data.error.message; return; }
+    let info = JSON.parse(data.candidates[0].content.parts[0].text);
+    if (Array.isArray(info)) info = info[0] || {};
+
+    for (const [id, label, color] of fields) {
+      if (!info[id]) continue;
+      const card = document.createElement('div');
+      card.className = 'card';
+      card.style.setProperty('--c', color);
+      card.innerHTML = '<small></small><div class="row"><input readonly><button>কপি</button></div>';
+      card.querySelector('small').textContent = label;
+      const box = card.querySelector('input');
+      const copy = card.querySelector('button');
+      box.value = info[id];
+      copy.onclick = () => {
+        box.select();
+        document.execCommand('copy');
+        box.blur();
+        copy.textContent = '✅';
+        setTimeout(() => copy.textContent = 'কপি', 1500);
+      };
+      result.append(card);
+    }
+    msg.textContent = result.children.length ? '✅ কাগজের সাথে মিলিয়ে নিন' : 'কিছু পড়া যায়নি, আবার ছবি দিন';
+  } catch (err) {
+    msg.textContent = 'সমস্যা: ' + err.message;
+  }
+}
+</script>
+</body>
+</html>
